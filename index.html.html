@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>외계 행성계 도플러 탐사 시뮬레이션 (Babylon.js)</title>
+
+  <!-- Babylon.js CDN -->
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/gui/babylon.gui.min.js"></script>
+
+  <style>
+    html, body { height: 100%; margin: 0; overflow: hidden; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+    #app { display: flex; height: 100%; width: 100%; background: #AED8FB; }
+    #renderPane { position: relative; flex: 1 1 auto; }
+    #renderCanvas { width: 100%; height: 100%; display: block; }
+
+    #sidePane {
+      width: 420px;
+      flex: 0 0 420px;
+      background: rgba(10, 15, 30, 0.92);
+      color: #e8eefc;
+      border-left: 1px solid rgba(255,255,255,0.08);
+      padding: 14px 14px 10px 14px;
+      box-sizing: border-box;
+      overflow: auto;
+    }
+
+    h1 { font-size: 16px; margin: 0 0 10px 0; letter-spacing: -0.2px; }
+    .card {
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 12px;
+      padding: 10px 10px 12px 10px;
+      margin: 10px 0;
+      background: rgba(255,255,255,0.03);
+    }
+    .row { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
+    .row label { width: 118px; font-size: 13px; opacity: 0.95; }
+    input[type="range"] { width: 100%; }
+    .value { width: 70px; text-align: right; font-variant-numeric: tabular-nums; opacity: 0.95; }
+
+    .radioRow { display: flex; gap: 12px; align-items: center; margin-top: 6px; }
+    .radioRow label { width: auto; font-size: 13px; opacity: 0.95; display:flex; align-items:center; gap:6px; }
+    .btnRow { display:flex; gap:8px; margin-top: 10px; }
+    button {
+      flex: 1;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.06);
+      color: #e8eefc;
+      cursor: pointer;
+    }
+    button:hover { background: rgba(255,255,255,0.10); }
+    button:active { transform: translateY(1px); }
+
+    canvas.graph {
+      width: 100%;
+      height: 160px;
+      display: block;
+      border-radius: 10px;
+      background: rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.10);
+    }
+    .hint {
+      font-size: 12px;
+      opacity: 0.80;
+      line-height: 1.35;
+      margin-top: 8px;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <div id="renderPane">
+      <canvas id="renderCanvas"></canvas>
+    </div>
+    <aside id="sidePane">
+      <h1>외계 행성계 도플러 탐사 시뮬레이션</h1>
+
+      <div class="card">
+        <div class="row">
+          <label>행성 질량</label>
+          <input id="massSlider" type="range" min="1" max="20" step="1" value="10" />
+          <div class="value"><span id="massVal" class="mono">10</span></div>
+        </div>
+
+        <div class="row">
+          <label>공전 주기</label>
+          <input id="periodSlider" type="range" min="100" max="500" step="1" value="200" />
+          <div class="value"><span id="periodVal" class="mono">200</span></div>
+        </div>
+
+ <!--       <div class="row" style="align-items:flex-start;">
+          <label>시선-궤도면 각</label>
+          <div style="flex:1;">
+            <div class="radioRow">
+              <label><input type="radio" name="inc" value="0" checked /> 0°</label>
+              <label><input type="radio" name="inc" value="60" /> 60°</label>
+              <label><input type="radio" name="inc" value="90" /> 90°</label>
+            </div>
+            <div class="hint">
+              정의: <b>0°</b> = 궤도면과 시선이 나란(옆에서 봄, RV 최대), <b>90°</b> = 정면(face-on, RV≈0)
+            </div>
+          </div>
+        </div> -->
+
+<!-- 기울기 슬라이더 -->
+<div class="row">
+  <label>궤도면 기울기 i</label>
+  <input id="incSlider" type="range" min="0" max="90" step="1" value="60" />
+  <div class="value"><span id="incVal" class="mono">60°</span></div>
+</div>
+<div class="hint">
+  i = 0° → face-on (RV = 0)<br/>
+  i = 90° → edge-on (RV 최대)
+</div>
+        <div class="btnRow">
+          <button id="resetBtn">그래프 리셋</button>
+          <button id="pauseBtn">일시정지</button>
+        </div>
+
+        <div class="hint">
+          관찰 포인트<br/>
+          • 질량↑ → 중심별 흔들림↑ → RV 진폭↑ → 도플러 이동↑<br/>
+          • 주기↑ → 진동 느려짐 + RV 진폭도 감소(ω 감소)
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:13px; margin-bottom:6px; opacity:0.95;">시선속도(RV) 그래프</div>
+        <canvas id="rvCanvas" class="graph" width="800" height="320"></canvas>
+        <div class="hint">단위: km/s (거리 스케일과 주기 단위를 내부에서 설정)</div>
+      </div>
+
+      <div class="card">
+        <div style="font-size:13px; margin-bottom:6px; opacity:0.95;">도플러 스펙트럼 (흡수선 이동)</div>
+        <canvas id="dlCanvas" class="graph" width="800" height="320"></canvas>
+        <div class="hint">기준 파장 λ₀ = <span class="mono" id="lambda0Txt">656.28</span> nm (Hα 예시)</div>
+      </div>
+
+      <div class="card">
+  <div style="font-size:13px; margin-bottom:6px; opacity:0.95;">
+    화살표 표시 안내
+  </div>
+  <div class="hint" style="line-height:1.6;">
+    <div>
+      <span style="color:#4aa3ff; font-weight:bold;">🔵 파랑 화살표</span> :
+      중심별의 <b>궤도 속도 방향</b>
+    </div>
+    <div>
+      <span style="color:#6ddf6d; font-weight:bold;">🟢 초록 화살표</span> :
+      관측자의 <b>시선 방향 (LOS)</b>
+    </div>
+    <div>
+      <span style="color:#ff6b6b; font-weight:bold;">🔴 빨강 화살표</span> :
+      시선 방향으로의 <b>속도 성분 (RV)</b>
+    </div>
+  </div>
+
+  <div class="hint" style="margin-top:6px;">
+    → 빨강 화살표의 길이가 시선속도(RV)의 크기를 나타냅니다.
+  </div>
+
+        <div style="font-size:13px; margin-bottom:6px; opacity:0.95;">현재 상태</div>
+        <div class="hint mono" id="statusTxt">-</div>
+      </div>
+    </aside>
+  </div>
+
+<script>
+(() => {
+  // =========================
+  // 0) DOM
+  // =========================
+  const canvas3D   = document.getElementById("renderCanvas");
+  const massSlider = document.getElementById("massSlider");
+  const periodSlider = document.getElementById("periodSlider");
+  const massVal    = document.getElementById("massVal");
+  const periodVal  = document.getElementById("periodVal");
+  const resetBtn   = document.getElementById("resetBtn");
+  const pauseBtn   = document.getElementById("pauseBtn");
+  const rvCanvas   = document.getElementById("rvCanvas");
+  const dlCanvas   = document.getElementById("dlCanvas");
+  const statusTxt  = document.getElementById("statusTxt");
+  const lambda0Txt = document.getElementById("lambda0Txt");
+const incSlider = document.getElementById("incSlider");
+const incVal    = document.getElementById("incVal");
+
+  // =========================
+  // 1) 시뮬레이션 파라미터
+  // =========================
+  // (엑셀 값에 맞춰 확장 가능)
+  const M_STAR = 100;         // 중심별 질량(고정)
+  let mPlanet  = 10;          // 행성 질량(1~20)
+  let period   = 200;         // 공전주기(100~500) : "초"로 취급
+  let a        = 20;          // 두 천체 분리거리(시뮬레이션 단위)
+  let lambda0  = 656.28;      // nm
+  lambda0Txt.textContent = lambda0.toFixed(2);
+
+const OBS_DIST = 20;        // 관찰자 거리 (충분히 멀게)
+let observerMesh = null;    // 관찰자 점
+let losArrow = null;  // 시선 방향 화살표
+
+let spectrumNeedsClear = true;
+let prevSpectrumX = null;     // 이전 흡수선 x 위치
+const spectrumBarWidth = 6;  // 흡수선 두께(px)
+
+  // 거리 스케일(단위->km): 교육용으로 적당히 크게 잡아 km/s로 해석 가능하게
+  const DIST_UNIT_KM = 1.0e6; // 1 unit = 1,000,000 km
+  const c_km_s = 300000;      // 빛의 속도 (km/s)
+
+  // 각도 i: 시선과 궤도면이 이루는 각 (0,60,90)
+  let viewAngleDeg = 0;
+  let viewAngleRad = 0;
+
+  // 궤도 반지름 (barycenter 기준)
+  let rStar = 0, rPlanet = 0;
+
+  function computeOrbits() {
+  // ✅ 행성 궤도는 고정 (질량과 무관)
+  rPlanet = a;
+
+  // ✅ 중심별 궤도만 질량에 따라 증가
+  rStar = a * (mPlanet / M_STAR);
+}
+
+  computeOrbits();
+
+  // =========================
+  // 2) Babylon.js 장면 구성
+  // =========================
+  const engine = new BABYLON.Engine(canvas3D, true, { preserveDrawingBuffer: true, stencil: true });
+
+  const scene = new BABYLON.Scene(engine);
+  scene.clearColor = new BABYLON.Color4(174 / 255, 216 / 255, 251 / 255, 1);
+
+  // Camera
+const camera = new BABYLON.ArcRotateCamera(
+  "mainCam",          // 이름 (하나만!)
+  0,                  // alpha
+  0,                  // beta → top / face-on
+  80,                 // radius
+  BABYLON.Vector3.Zero(),
+  scene               // ← 반드시 scene 객체
+);
+  camera.attachControl(canvas3D, true);
+  camera.wheelDeltaPercentage = 0.01;
+camera.lowerBetaLimit = 0;
+camera.upperBetaLimit = Math.PI / 2 - 0.01;
+viewAngleDeg = 0;
+viewAngleRad = 0;
+
+incSlider.value = 0;
+incVal.textContent = "0°";
+
+  // Light
+  const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
+  hemi.intensity = 0.8;
+
+  const dir = new BABYLON.DirectionalLight("dir", new BABYLON.Vector3(-0.4, -1, 0.2), scene);
+  dir.intensity = 0.9;
+
+  // Axis helper (optional small)
+  const axes = BABYLON.AxesViewer ? new BABYLON.AxesViewer(scene, 10) : null;
+
+  // Barycenter
+  const bary = BABYLON.MeshBuilder.CreateSphere("bary", { diameter: 0.8 }, scene);
+observerMesh = BABYLON.MeshBuilder.CreateSphere(
+  "observer",
+  { diameter: 0.6 },
+  scene
+);
+const observerMat = new BABYLON.StandardMaterial("observerMat", scene);
+observerMat.emissiveColor = new BABYLON.Color3(1, 0, 0); // 🔴 빨강
+observerMesh.material = observerMat;
+
+  const baryMat = new BABYLON.StandardMaterial("baryMat", scene);
+  baryMat.emissiveColor = new BABYLON.Color3(0.9, 0.9, 0.9);
+  bary.material = baryMat;
+
+  // Star
+  const star = BABYLON.MeshBuilder.CreateSphere("star", { diameter: 5 }, scene);
+  const starMat = new BABYLON.StandardMaterial("starMat", scene);
+  starMat.emissiveColor = new BABYLON.Color3(1.0, 0.85, 0.35);
+  starMat.specularColor = new BABYLON.Color3(0.2, 0.2, 0.2);
+  star.material = starMat;
+
+  // Planet
+  const planet = BABYLON.MeshBuilder.CreateSphere("planet", { diameter: 2 }, scene);
+  const planetMat = new BABYLON.StandardMaterial("planetMat", scene);
+  planetMat.emissiveColor = new BABYLON.Color3(0.35, 0.65, 1.0);
+  planetMat.specularColor = new BABYLON.Color3(0.2, 0.2, 0.2);
+  planet.material = planetMat;
+
+  // Orbit lines (updated on param changes)
+  let starOrbitLine = null;
+  let planetOrbitLine = null;
+
+  function makeOrbitLine(name, radius, color3) {
+    const pts = [];
+    const N = 256;
+    for (let i = 0; i <= N; i++) {
+      const t = (i / N) * Math.PI * 2;
+      pts.push(new BABYLON.Vector3(radius * Math.cos(t), radius * Math.sin(t), 0));
+    }
+    const line = BABYLON.MeshBuilder.CreateLines(name, { points: pts }, scene);
+    line.color = color3;
+    line.alpha = 0.85;
+    return line;
+  }
+
+  function rebuildOrbitLines() {
+    if (starOrbitLine) starOrbitLine.dispose();
+    if (planetOrbitLine) planetOrbitLine.dispose();
+    starOrbitLine   = makeOrbitLine("starOrbit", rStar,   new BABYLON.Color3.Black());  // new BABYLON.Color3(1.0, 0.8, 0.3))
+    planetOrbitLine = makeOrbitLine("planetOrbit", rPlanet, new BABYLON.Color3.Black());
+  // ✅ 초기 상태: 궤도선은 항상 ‘완전한 원’
+  starOrbitLine.rotation.set(0, 0, 0);
+  planetOrbitLine.rotation.set(0, 0, 0);
+  }
+
+  rebuildOrbitLines();
+
+  // LOS arrow (시선 방향 표시)
+  losArrow = BABYLON.MeshBuilder.CreateCylinder(
+  "losArrow",
+  { height: 20, diameterTop: 0, diameterBottom: 0.8, tessellation: 16 },
+  scene
+);
+  const losMat = new BABYLON.StandardMaterial("losMat", scene);
+  losMat.emissiveColor = new BABYLON.Color3(0.85, 0.95, 0.75);
+  losArrow.material = losMat;
+  losArrow.position = new BABYLON.Vector3(0, 0, 0);
+
+function updateLOSArrow() {
+  if (!observerMesh || !losArrow) return;
+
+  // LOS 단위벡터
+  const nLOS = new BABYLON.Vector3(
+    Math.cos(viewAngleRad),
+    0,
+    Math.sin(viewAngleRad)
+  ).normalize();
+
+  // 🔴 관찰자 위치 설정
+  observerMesh.position.set(
+    OBS_DIST * nLOS.x,
+    0,
+    OBS_DIST * nLOS.z
+  );
+
+  // 화살표 회전 (Y축 → LOS)
+  const up = new BABYLON.Vector3(0, 1, 0);
+  const axis = BABYLON.Vector3.Cross(up, nLOS);
+  const axisLen = axis.length();
+
+  if (axisLen < 1e-6) {
+    losArrow.rotationQuaternion = BABYLON.Quaternion.Identity();
+  } else {
+    axis.normalize();
+    const angle = Math.acos(BABYLON.Vector3.Dot(up, nLOS));
+    losArrow.rotationQuaternion =
+      BABYLON.Quaternion.RotationAxis(axis, angle);
+  }
+
+  // 🔴 화살표를 관찰자 위치에 붙이기
+  losArrow.position.copyFrom(observerMesh.position);
+}
+
+
+  updateLOSArrow();
+
+  // =========================
+  // 3) 그래프 버퍼/렌더러
+  // =========================
+  const rvCtx = rvCanvas.getContext("2d");
+  const dlCtx = dlCanvas.getContext("2d");
+
+let elapsedTime = 0;
+let timeData = [];
+  const MAX_SAMPLES = 1200;
+  const rvData = [];
+  const dlData = [];
+rvData.length = 0;
+dlData.length = 0;
+elapsedTime = 0;
+
+  function resetGraphs() {
+  rvData.length = 0;
+  dlData.length = 0;
+  timeData.length = 0;
+  tSim = 0;
+  elapsedTime = 0;
+spectrumNeedsClear = true;
+prevSpectrumX = null;
+  }
+
+  function drawGraph(ctx, data, opts) {
+    const W = ctx.canvas.width, H = ctx.canvas.height;
+
+    // Clear
+    ctx.clearRect(0, 0, W, H);
+
+    // Padding
+    const padL = 54, padR = 16, padT = 16, padB = 34;
+    const x0 = padL, y0 = padT;
+    const x1 = W - padR, y1 = H - padB;
+
+    // Background grid
+    ctx.save();
+    ctx.globalAlpha = 0.65;
+    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    ctx.lineWidth = 1;
+
+    const gridN = 5;
+    for (let i = 0; i <= gridN; i++) {
+      const yy = y0 + (i / gridN) * (y1 - y0);
+      ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke();
+    }
+    for (let i = 0; i <= gridN; i++) {
+      const xx = x0 + (i / gridN) * (x1 - x0);
+      ctx.beginPath(); ctx.moveTo(xx, y0); ctx.lineTo(xx, y1); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Axes
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.55)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(x1, y1); ctx.stroke(); // x axis
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.stroke(); // y axis
+    ctx.restore();
+
+    // scale
+    let minV = opts.minV, maxV = opts.maxV;
+if (opts.centerZero) {
+  let maxAbs = (typeof opts.fixedMaxAbs === "number") ? opts.fixedMaxAbs : 0;
+
+  if (!(maxAbs > 0)) {
+    maxAbs = 0;
+    for (const v of data) maxAbs = Math.max(maxAbs, Math.abs(v));
+    if (maxAbs < 1e-9) maxAbs = 1;
+  }
+  minV = -maxAbs;
+  maxV =  maxAbs;
+} else if (opts.autoScale) {
+  // 기존 자동 스케일 (도플러 그래프용)
+  minV = Infinity; maxV = -Infinity;
+  for (const v of data) {
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  if (!isFinite(minV) || !isFinite(maxV)) { minV = -1; maxV = 1; }
+  const span = (maxV - minV);
+  const pad = span * 0.15 + 1e-9;
+  minV -= pad; maxV += pad;
+  if (Math.abs(maxV - minV) < 1e-9) { minV -= 1; maxV += 1; }
+}
+    // labels
+    ctx.save();
+    ctx.fillStyle = "rgba(232,238,252,0.85)";
+    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    ctx.fillText(opts.yLabel, 10, 16);
+    ctx.fillText(`min ${minV.toFixed(opts.decimals)}`, 10, y1 - 10);
+    ctx.fillText(`max ${maxV.toFixed(opts.decimals)}`, 10, y0 + 12);
+    ctx.restore();
+ctx.fillText("Time (s)", x1 - 60, y1 + 26);
+
+    if (data.length < 2) return;
+
+    // plot
+    ctx.save();
+    ctx.strokeStyle = "rgba(170, 210, 255, 0.95)";
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+
+// 시간 범위 (0 ~ 공전주기)
+const tMin = 0;
+const tMax = opts.period;
+
+// 안전 체크
+if (!opts.timeData || opts.timeData.length !== data.length) return;
+
+for (let i = 0; i < data.length; i++) {
+  const t = opts.timeData[i];
+
+  // ⭐ x축을 시간 비율로 매핑
+  const x = x0 + (t - tMin) / (tMax - tMin) * (x1 - x0);
+  const y = y1 - ((data[i] - minV) / (maxV - minV)) * (y1 - y0);
+
+  if (i === 0) ctx.moveTo(x, y);
+  else ctx.lineTo(x, y);
+}
+    ctx.stroke();
+    ctx.restore();
+
+    // zero line (if spans)
+    if (minV < 0 && maxV > 0) {
+      const yz = y1 - ((0 - minV) / (maxV - minV)) * (y1 - y0);
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.25)";
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 6]);
+      ctx.beginPath(); ctx.moveTo(x0, yz); ctx.lineTo(x1, yz); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+function drawDopplerSpectrum(ctx, vRad) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+
+if (spectrumNeedsClear) {
+  // 스펙트럼 배경 (1회 공전 시작 시만)
+  const grad = ctx.createLinearGradient(0, 0, W, 0);
+  grad.addColorStop(0.00, "#a0f");
+  grad.addColorStop(0.15, "#44f");
+  grad.addColorStop(0.35, "#4af");
+  grad.addColorStop(0.55, "#fff");
+  grad.addColorStop(0.75, "#ffb200");
+  grad.addColorStop(1.00, "#f55");
+
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  spectrumNeedsClear = false;
+prevSpectrumX = null;
+}
+
+  // RV → x 위치
+  const omega = 2 * Math.PI / period;
+  const vMax = omega * (rStar * DIST_UNIT_KM);  
+
+  const norm = BABYLON.Scalar.Clamp(
+    (vRad + vMax) / (2 * vMax),
+    0, 1
+  );
+
+  const x = Math.round(norm * W);
+  // 이전 바 지우기 (해당 영역만)
+  if (prevSpectrumX !== null) {
+    ctx.clearRect(
+      prevSpectrumX - spectrumBarWidth,
+      0,
+      spectrumBarWidth * 2,
+      H
+    ); 
+
+    // 배경 복원 (부분만)
+    const grad = ctx.createLinearGradient(0, 0, W, 0);
+    grad.addColorStop(0.00, "#a0f");
+    grad.addColorStop(0.15, "#44f");
+    grad.addColorStop(0.35, "#4af");
+    grad.addColorStop(0.55, "#fff");
+    grad.addColorStop(0.75, "#ffb200");
+    grad.addColorStop(1.00, "#f55");
+
+    ctx.fillStyle = grad;
+    ctx.fillRect(
+      prevSpectrumX - spectrumBarWidth,
+      0,
+      spectrumBarWidth * 2,
+      H
+    );
+  }
+
+  ctx.fillStyle = "rgba(0,0,0,0.9)";
+  ctx.fillRect(
+    x - spectrumBarWidth / 2,
+    0,
+    spectrumBarWidth,
+    H
+  );
+  prevSpectrumX = x;
+}
+
+// 궤도면 디스크 생성
+const orbitPlane = BABYLON.MeshBuilder.CreateDisc(
+  "orbitPlane",
+  {
+    radius: rPlanet * 1.05,   // 궤도보다 살짝 크게
+    tessellation: 64
+  },
+  scene
+);
+
+const orbitPlaneMat = new BABYLON.StandardMaterial("orbitPlaneMat", scene);
+orbitPlaneMat.diffuseColor = new BABYLON.Color3(0.3, 0.6, 1.0);
+orbitPlaneMat.alpha = 0.20;            // 반투명
+orbitPlaneMat.backFaceCulling = false; // 양면 보이게
+orbitPlane.material = orbitPlaneMat;
+
+// 초기 궤도면: 회전 없음
+orbitPlane.rotation.set(0, 0, 0);
+
+const planeMat = new BABYLON.StandardMaterial("planeMat", scene);
+planeMat.diffuseColor  = new BABYLON.Color3(0.2, 0.6, 1.0);
+planeMat.alpha = 0.18;                // 반투명
+planeMat.backFaceCulling = false;     // 양면 보이게
+orbitPlane.material = planeMat;
+
+  // =========================
+  // 4) 시뮬레이션 루프
+  // =========================
+  let paused = false;
+  let tSim = 0;          // seconds
+  const SPEED = 8.0;     // time scale
+let prevPhase = 0;   // 이전 프레임의 공전 위상
+
+function computeRadialVelocity(t) {
+  const omega = 2 * Math.PI / period;   // rad/s
+  const theta = omega * t;
+
+  // 중심별 공전 속도 크기
+  const vOrb = omega * rStar * DIST_UNIT_KM; // km/s
+
+  // ⭐ 천문학적으로 올바른 RV
+  // i = 0°  → sin(i)=0 → RV=0
+  // i = 90° → sin(i)=1 → RV 최대
+  return vOrb * Math.sin(viewAngleRad) * Math.sin(theta);
+}
+
+  function computeDopplerLambda(vRad) {
+    return lambda0 * (1 + (vRad / c_km_s)); // nm
+  }
+
+  function updateBodies(t) {
+    const omega = -2 * Math.PI / period;
+const theta = omega * t + Math.PI;
+
+
+    // Positions in "scene units" (not km): keep it visually stable
+    const xs = rStar * Math.cos(theta);
+    const ys = rStar * Math.sin(theta);
+    star.position.set(xs, ys, 0);
+
+    const xp = -rPlanet * Math.cos(theta);
+    const yp = -rPlanet * Math.sin(theta);
+    planet.position.set(xp, yp, 0);
+  }
+
+  function refreshStatus(vRad, lam) {
+    const omega = 2 * Math.PI / period;
+    const vMaxApprox = omega * (rStar * DIST_UNIT_KM); // km/s
+    statusTxt.textContent =
+      `M★=${M_STAR}, Mp=${mPlanet} | P=${period}s | a=${a}u(sim)\n` +
+      `r★=${rStar.toFixed(3)}, rp=${rPlanet.toFixed(3)} (scene units)\n` +
+      `i=${viewAngleDeg}° | ω=${omega.toFixed(4)} rad/s\n` +
+      `v_rad=${vRad.toFixed(3)} km/s | λ=${lam.toFixed(5)} nm\n` +
+      `예상 진폭(대략) ~ ${vMaxApprox.toFixed(2)} km/s (i=0° 기준)`;
+  }
+
+  // initial draw
+  resetGraphs();
+
+scene.onBeforeRenderObservable.add(() => {
+  if (paused) return;
+
+  // 시간 증가
+  const dt = engine.getDeltaTime() / 1000;
+  tSim += dt * SPEED;
+  elapsedTime += dt * SPEED;
+
+  // ⭐ 1회 공전 종료 → 그래프 초기화
+  if (elapsedTime >= period) {
+    elapsedTime = 0;
+    rvData.length = 0;
+    timeData.length = 0;
+spectrumNeedsClear = true;
+  }
+
+  // 위치 업데이트
+  updateBodies(tSim);
+
+  // RV & 도플러
+  const vRad = computeRadialVelocity(tSim);
+  const lam  = computeDopplerLambda(vRad);
+
+  // 데이터 누적 (1주기 동안만)
+rvData.push(vRad);
+timeData.push(elapsedTime);
+
+  // 그래프 갱신 
+const omegaPos = 2 * Math.PI / period;
+const vMax90 = omegaPos * rStar * DIST_UNIT_KM; // i=90°일 때 최대 진폭
+drawGraph(rvCtx, rvData, {
+  yLabel: "RV (km/s)",
+  centerZero: true,
+  fixedMaxAbs: vMax90,
+  decimals: 2,
+  timeData: timeData,   // ⭐ 추가
+  period: period        // ⭐ 추가
+});
+drawDopplerSpectrum(dlCtx, vRad);
+  refreshStatus(vRad, lam);
+});
+
+  engine.runRenderLoop(() => {
+    scene.render();
+  });
+
+  window.addEventListener("resize", () => engine.resize());
+
+  // =========================
+  // 5) UI 이벤트
+  // =========================
+  function applyParamsAndRebuild() {
+    computeOrbits();
+    rebuildOrbitLines();
+    updateLOSArrow();
+    resetGraphs();
+  }
+function updateOrbitPlaneInclination() {
+  // X축 기준 회전 (관측자 기준 기울기)
+  orbitPlane.rotation.x = viewAngleRad;
+}
+
+incSlider.addEventListener("input", () => {
+  viewAngleDeg = parseInt(incSlider.value, 10);
+  viewAngleRad = BABYLON.Tools.ToRadians(viewAngleDeg);
+
+  incVal.textContent = viewAngleDeg + "°";
+
+  updateOrbitPlaneInclination(); // 🔹 궤도면만 회전
+  updateLOSArrow();   // (보조 시각화)
+  resetGraphs(); 
+});
+
+
+  massSlider.addEventListener("input", () => {
+    mPlanet = parseInt(massSlider.value, 10);
+    massVal.textContent = String(mPlanet);
+    applyParamsAndRebuild();
+  });
+
+  periodSlider.addEventListener("input", () => {
+    period = parseInt(periodSlider.value, 10);
+    periodVal.textContent = String(period);
+    applyParamsAndRebuild();
+  });
+
+  document.querySelectorAll('input[name="inc"]').forEach(r => {
+    r.addEventListener("change", () => {
+      viewAngleDeg = parseInt(document.querySelector('input[name="inc"]:checked').value, 10);
+      viewAngleRad = BABYLON.Tools.ToRadians(viewAngleDeg);
+      updateLOSArrow();
+      resetGraphs();
+    });
+  });
+
+  resetBtn.addEventListener("click", () => resetGraphs());
+
+  pauseBtn.addEventListener("click", () => {
+    paused = !paused;
+    pauseBtn.textContent = paused ? "재생" : "일시정지";
+  });
+
+  // init text
+  massVal.textContent = String(mPlanet);
+  periodVal.textContent = String(period);
+
+})();
+</script>
+</body>
+</html>
